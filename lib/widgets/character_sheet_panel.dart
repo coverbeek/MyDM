@@ -16,6 +16,7 @@ class CharacterSheetPanel extends StatefulWidget {
 
 class _CharacterSheetPanelState extends State<CharacterSheetPanel> {
   late Character _char;
+  late GameProvider _provider; // cached so dispose() doesn't need context
   Timer? _saveTimer;
   int _lastRevision = 0;
 
@@ -29,9 +30,9 @@ class _CharacterSheetPanelState extends State<CharacterSheetPanel> {
   @override
   void initState() {
     super.initState();
-    final provider = context.read<GameProvider>();
-    _lastRevision = provider.characterRevision;
-    _char = provider.character;
+    _provider = context.read<GameProvider>();
+    _lastRevision = _provider.characterRevision;
+    _char = _provider.character;
     _name = TextEditingController(text: _char.name);
     _race = TextEditingController(text: _char.race);
     _class = TextEditingController(text: _char.characterClass);
@@ -44,14 +45,14 @@ class _CharacterSheetPanelState extends State<CharacterSheetPanel> {
     _bonds = TextEditingController(text: _char.bonds);
     _flaws = TextEditingController(text: _char.flaws);
     _features = TextEditingController(text: _char.featuresAndTraits);
-    provider.addListener(_onProviderChanged);
+    _provider.addListener(_onProviderChanged);
   }
 
   @override
   void dispose() {
     _saveTimer?.cancel();
     _scrollController.dispose();
-    context.read<GameProvider>().removeListener(_onProviderChanged);
+    _provider.removeListener(_onProviderChanged); // safe: cached ref, no context needed
     for (final c in [
       _name, _race, _class, _subclass, _background, _alignment,
       _equippedArmor, _personalityTraits, _ideals, _bonds, _flaws, _features

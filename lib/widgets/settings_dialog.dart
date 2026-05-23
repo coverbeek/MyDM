@@ -13,12 +13,21 @@ class SettingsDialog extends StatefulWidget {
 
 class _SettingsDialogState extends State<SettingsDialog> {
   late TextEditingController _urlCtrl;
+  bool _initialized = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initialized) {
+      _urlCtrl = TextEditingController(
+          text: context.read<GameProvider>().ollamaUrl);
+      _initialized = true;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    _urlCtrl = TextEditingController(
-        text: context.read<GameProvider>().ollamaUrl);
   }
 
   @override
