@@ -46,12 +46,15 @@ class _SettingsDialogState extends State<SettingsDialog> {
       ),
       child: SizedBox(
         width: 380,
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 560),
+          child: SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
               // ── Title ───────────────────────────────────────────────────
               const Row(
                 children: [
@@ -111,6 +114,14 @@ class _SettingsDialogState extends State<SettingsDialog> {
               const Divider(color: DmTheme.divider, height: 1),
               const SizedBox(height: 12),
 
+              // ── Gameplay options ─────────────────────────────────────────
+              const Text('GAMEPLAY', style: DmTheme.sectionHeader),
+              const SizedBox(height: 10),
+              _AnnounceDCsToggle(),
+              const SizedBox(height: 16),
+              const Divider(color: DmTheme.divider, height: 1),
+              const SizedBox(height: 12),
+
               // ── Danger zone ──────────────────────────────────────────────
               const Text('DANGER ZONE', style: DmTheme.sectionHeader),
               const SizedBox(height: 10),
@@ -133,7 +144,9 @@ class _SettingsDialogState extends State<SettingsDialog> {
                   child: const Text('Close'),
                 ),
               ),
-            ],
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -306,5 +319,45 @@ class _ClearLogButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       ),
     );
+  }
+}
+
+class _AnnounceDCsToggle extends StatelessWidget {
+  const _AnnounceDCsToggle();
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<GameProvider>(builder: (_, provider, _) {
+      return Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Announce DC values',
+                    style: TextStyle(
+                        color: DmTheme.parchment,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(height: 2),
+                Text(
+                  provider.announceDCs
+                      ? 'DM states the DC number before each roll (e.g. "DC 14 Perception").'
+                      : 'DM describes difficulty in words only — no numbers shown.',
+                  style: const TextStyle(
+                      color: DmTheme.parchmentFaint, fontSize: 10),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Switch(
+            value: provider.announceDCs,
+            onChanged: provider.setAnnounceDCs,
+            activeColor: DmTheme.gold,
+          ),
+        ],
+      );
+    });
   }
 }

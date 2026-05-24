@@ -1,3 +1,141 @@
+// ── Attack entry ────────────────────────────────────────────────────────────
+
+class AttackEntry {
+  String name;
+  String attackBonus;
+  String damage;
+  String damageType;
+  String range;
+  String notes;
+
+  AttackEntry({
+    this.name = '',
+    this.attackBonus = '+0',
+    this.damage = '1d4',
+    this.damageType = '',
+    this.range = '5 ft',
+    this.notes = '',
+  });
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'attackBonus': attackBonus,
+        'damage': damage,
+        'damageType': damageType,
+        'range': range,
+        'notes': notes,
+      };
+
+  factory AttackEntry.fromJson(Map<String, dynamic> j) => AttackEntry(
+        name: j['name'] ?? '',
+        attackBonus: j['attackBonus'] ?? '+0',
+        damage: j['damage'] ?? '1d4',
+        damageType: j['damageType'] ?? '',
+        range: j['range'] ?? '5 ft',
+        notes: j['notes'] ?? '',
+      );
+}
+
+// ── Spell entry ───────────────────────────────────────────────────────────────
+
+class SpellEntry {
+  String name;
+  int level; // 0 = cantrip
+  String school;
+  String castingTime;
+  String range;
+  String duration;
+  String components;
+  String description;
+  bool prepared;
+  bool concentration;
+  bool ritual;
+
+  SpellEntry({
+    this.name = '',
+    this.level = 0,
+    this.school = '',
+    this.castingTime = '1 action',
+    this.range = '',
+    this.duration = 'Instantaneous',
+    this.components = '',
+    this.description = '',
+    this.prepared = false,
+    this.concentration = false,
+    this.ritual = false,
+  });
+
+  String get levelLabel {
+    if (level == 0) return 'Cantrip';
+    const o = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'];
+    return level <= 9 ? '\${o[level]}-level' : 'Unknown';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'level': level,
+        'school': school,
+        'castingTime': castingTime,
+        'range': range,
+        'duration': duration,
+        'components': components,
+        'description': description,
+        'prepared': prepared,
+        'concentration': concentration,
+        'ritual': ritual,
+      };
+
+  factory SpellEntry.fromJson(Map<String, dynamic> j) => SpellEntry(
+        name: j['name'] ?? '',
+        level: j['level'] ?? 0,
+        school: j['school'] ?? '',
+        castingTime: j['castingTime'] ?? '1 action',
+        range: j['range'] ?? '',
+        duration: j['duration'] ?? 'Instantaneous',
+        components: j['components'] ?? '',
+        description: j['description'] ?? '',
+        prepared: j['prepared'] ?? false,
+        concentration: j['concentration'] ?? false,
+        ritual: j['ritual'] ?? false,
+      );
+}
+
+// ── Special ability ───────────────────────────────────────────────────────────
+
+class SpecialAbility {
+  String name;
+  String description;
+  int uses;        // current remaining (-1 = unlimited/passive)
+  int maxUses;     // total available  (-1 = unlimited/passive)
+  String rechargeOn; // 'Short Rest', 'Long Rest', 'Dawn', ''
+
+  SpecialAbility({
+    this.name = '',
+    this.description = '',
+    this.uses = -1,
+    this.maxUses = -1,
+    this.rechargeOn = '',
+  });
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'description': description,
+        'uses': uses,
+        'maxUses': maxUses,
+        'rechargeOn': rechargeOn,
+      };
+
+  factory SpecialAbility.fromJson(Map<String, dynamic> j) => SpecialAbility(
+        name: j['name'] ?? '',
+        description: j['description'] ?? '',
+        uses: j['uses'] ?? -1,
+        maxUses: j['maxUses'] ?? -1,
+        rechargeOn: j['rechargeOn'] ?? '',
+      );
+}
+
+// ── Character ─────────────────────────────────────────────────────────────────
+
 class Character {
   String name;
   String race;
@@ -47,6 +185,17 @@ class Character {
   String bonds;
   String flaws;
   String featuresAndTraits;
+  String backgroundFeature;
+
+  // Spellcasting
+  String spellcastingAbility; // 'INT', 'WIS', 'CHA', or ''
+  List<int> spellSlotsMax;     // indices 0–8 → levels 1–9
+  List<int> spellSlotsCurrent;
+
+  // Extended lists
+  List<AttackEntry> attacks;
+  List<SpellEntry> spells;
+  List<SpecialAbility> specialAbilities;
 
   Character({
     this.name = '',
@@ -85,9 +234,21 @@ class Character {
     this.bonds = '',
     this.flaws = '',
     this.featuresAndTraits = '',
+    this.backgroundFeature = '',
+    this.spellcastingAbility = '',
+    List<int>? spellSlotsMax,
+    List<int>? spellSlotsCurrent,
+    List<AttackEntry>? attacks,
+    List<SpellEntry>? spells,
+    List<SpecialAbility>? specialAbilities,
   })  : skillProficiencies = skillProficiencies ?? {},
         savingThrowProficiencies = savingThrowProficiencies ?? {},
-        inventory = inventory ?? [];
+        inventory = inventory ?? [],
+        spellSlotsMax = spellSlotsMax ?? List.filled(9, 0),
+        spellSlotsCurrent = spellSlotsCurrent ?? List.filled(9, 0),
+        attacks = attacks ?? [],
+        spells = spells ?? [],
+        specialAbilities = specialAbilities ?? [];
 
   // ── Computed ────────────────────────────────────────────────────────────────
 
@@ -107,6 +268,20 @@ class Character {
   int get intMod => abilityModifier(intelligence);
   int get wisMod => abilityModifier(wisdom);
   int get chaMod => abilityModifier(charisma);
+
+  int get spellSaveDC =>
+      8 + proficiencyBonus + _abilityModForAbbr(spellcastingAbility);
+  int get spellAttackBonus =>
+      proficiencyBonus + _abilityModForAbbr(spellcastingAbility);
+  int _abilityModForAbbr(String abbr) => switch (abbr) {
+        'STR' => strMod,
+        'DEX' => dexMod,
+        'CON' => conMod,
+        'INT' => intMod,
+        'WIS' => wisMod,
+        'CHA' => chaMod,
+        _ => 0,
+      };
 
   int get passivePerception => 10 + skillBonus('Perception');
   int get initiative => dexMod;
@@ -187,6 +362,17 @@ class Character {
         'Proficiency Bonus: +$proficiencyBonus  Passive Perception: $passivePerception  XP: $experiencePoints');
     if (inventory.isNotEmpty) b.writeln('Inventory: ${inventory.join(', ')}');
     if (featuresAndTraits.isNotEmpty) b.writeln('Features: $featuresAndTraits');
+    if (attacks.isNotEmpty) {
+      final s = attacks.map((a) => '${a.name} ${a.attackBonus}/${a.damage} ${a.damageType}').join(', ');
+      b.writeln('Attacks: $s');
+    }
+    if (specialAbilities.isNotEmpty) {
+      b.writeln('Special Abilities: ${specialAbilities.map((a) => a.name).join(', ')}');
+    }
+    if (spells.isNotEmpty) {
+      final prepared = spells.where((s) => s.prepared || s.level == 0).map((s) => s.name);
+      if (prepared.isNotEmpty) b.writeln('Prepared Spells: ${prepared.join(', ')}');
+    }
     return b.toString();
   }
 
@@ -231,6 +417,13 @@ class Character {
         'bonds': bonds,
         'flaws': flaws,
         'featuresAndTraits': featuresAndTraits,
+        'backgroundFeature': backgroundFeature,
+        'spellcastingAbility': spellcastingAbility,
+        'spellSlotsMax': spellSlotsMax,
+        'spellSlotsCurrent': spellSlotsCurrent,
+        'attacks': attacks.map((a) => a.toJson()).toList(),
+        'spells': spells.map((s) => s.toJson()).toList(),
+        'specialAbilities': specialAbilities.map((a) => a.toJson()).toList(),
       };
 
   factory Character.fromJson(Map<String, dynamic> j) => Character(
@@ -271,6 +464,23 @@ class Character {
         bonds: j['bonds'] ?? '',
         flaws: j['flaws'] ?? '',
         featuresAndTraits: j['featuresAndTraits'] ?? '',
+        backgroundFeature: j['backgroundFeature'] ?? '',
+        spellcastingAbility: j['spellcastingAbility'] ?? '',
+        spellSlotsMax: j['spellSlotsMax'] != null
+            ? List<int>.from((j['spellSlotsMax'] as List).map((e) => e as int))
+            : List.filled(9, 0),
+        spellSlotsCurrent: j['spellSlotsCurrent'] != null
+            ? List<int>.from((j['spellSlotsCurrent'] as List).map((e) => e as int))
+            : List.filled(9, 0),
+        attacks: (j['attacks'] as List? ?? [])
+            .map((e) => AttackEntry.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        spells: (j['spells'] as List? ?? [])
+            .map((e) => SpellEntry.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        specialAbilities: (j['specialAbilities'] as List? ?? [])
+            .map((e) => SpecialAbility.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 
   // ── Skills list ─────────────────────────────────────────────────────────────

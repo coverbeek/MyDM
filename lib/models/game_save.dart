@@ -9,6 +9,7 @@ class GameSave {
   DateTime lastPlayedAt;
   Character character;
   String campaignNotes;
+  bool announceDCs;
   List<AdventureLogEntry> adventureLog;
   List<ChatMessage> chatHistory;
 
@@ -19,19 +20,21 @@ class GameSave {
     required this.lastPlayedAt,
     Character? character,
     this.campaignNotes = '',
+    this.announceDCs = true,
     List<AdventureLogEntry>? adventureLog,
     List<ChatMessage>? chatHistory,
   })  : character = character ?? Character(),
         adventureLog = adventureLog ?? [],
         chatHistory = chatHistory ?? [];
 
-  factory GameSave.create({String name = 'New Adventure'}) {
+  factory GameSave.create({String name = 'New Adventure', Character? character}) {
     final now = DateTime.now();
     return GameSave(
       id: now.millisecondsSinceEpoch.toString(),
       name: name,
       createdAt: now,
       lastPlayedAt: now,
+      character: character,
     );
   }
 
@@ -70,6 +73,7 @@ class GameSave {
         'lastPlayedAt': lastPlayedAt.toIso8601String(),
         'character': character.toJson(),
         'campaignNotes': campaignNotes,
+        'announceDCs': announceDCs,
         'adventureLog': adventureLog.map((e) => e.toJson()).toList(),
         'chatHistory': chatHistory.map((e) => e.toJson()).toList(),
       };
@@ -82,6 +86,7 @@ class GameSave {
         character:
             Character.fromJson(j['character'] as Map<String, dynamic>),
         campaignNotes: j['campaignNotes'] as String? ?? '',
+        announceDCs: j['announceDCs'] as bool? ?? true,
         adventureLog: (j['adventureLog'] as List?)
                 ?.map((e) =>
                     AdventureLogEntry.fromJson(e as Map<String, dynamic>))

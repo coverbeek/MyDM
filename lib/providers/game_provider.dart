@@ -40,6 +40,13 @@ class GameProvider extends ChangeNotifier {
   bool get isConnected => _isConnected;
   List<String> get availableModels => List.unmodifiable(_availableModels);
   int get characterRevision => _characterRevision;
+  bool get announceDCs => _save.announceDCs;
+
+  void setAnnounceDCs(bool value) {
+    _save.announceDCs = value;
+    notifyListeners();
+    _savePrefs();
+  }
 
   GameProvider({required GameSave save}) : _save = save {
     // Use the save's objects directly — mutations are reflected in both
@@ -92,6 +99,16 @@ class GameProvider extends ChangeNotifier {
 
   void updateCharacter(Character c) {
     _character = c;
+    notifyListeners();
+    _savePrefs();
+  }
+
+  /// Replaces the character and bumps [characterRevision] so the sheet panel
+  /// fully refreshes its text controllers.
+  void replaceCharacter(Character c) {
+    _character = c;
+    _save.character = c;
+    _characterRevision++;
     notifyListeners();
     _savePrefs();
   }
@@ -198,20 +215,25 @@ class GameProvider extends ChangeNotifier {
                   timestamp: DateTime.now()))
           .content;
 
-      if (_isCharacterRequest(lastUserMsg)) {
-        final (cleanContent, updates) = _extractCharacterUpdate(narrative);
+      // Always scan for embedded character JSON — the AI may include it even
+      // when the user's phrasing didn't match our keyword list (e.g. "roll a
+      // character" vs "roll up a character"). _isCharacterUpdate already guards
+      // against accidentally picking up unrelated JSON blobs.
+      final (cleanContent, updates) = _extractCharacterUpdate(narrative);
+      if (updates != null) {
         _messages[_messages.length - 1] =
             placeholder.copyWith(content: cleanContent, isStreaming: false);
         notifyListeners();
-        if (updates != null) {
-          _applyCharacterUpdates(updates);
-        } else {
-          _tryFallbackExtraction(narrative);
-        }
+        _applyCharacterUpdates(updates);
       } else {
         _messages[_messages.length - 1] =
             placeholder.copyWith(content: narrative, isStreaming: false);
         notifyListeners();
+        // Only fire the slower fallback LLM extraction call when the user's
+        // message clearly indicated a character request.
+        if (_isCharacterRequest(lastUserMsg)) {
+          _tryFallbackExtraction(narrative);
+        }
       }
 
       // Auto-log: summarise the exchange in the background (fire-and-forget)
@@ -334,12 +356,84 @@ class GameProvider extends ChangeNotifier {
   String _buildSystemPrompt() {
     final b = StringBuffer();
     b.writeln(
-        'You are an experienced, creative, and immersive Dungeon Master running a D&D 5e campaign.');
+        'You are an experienced, creative, and immersive Dungeon Master running a D&D 5e campaign. '
+        'Your goal is a rich, balanced session that feels like a real tabletop RPG — not a choose-your-own-adventure book.');
+    b.writeln();
+
+    b.writeln('## CORE RESPONSIBILITIES');
     b.writeln(
-        'Your job is to: describe vivid scenes; voice NPCs with personality; '
-        'present challenges and encounters; react meaningfully to player choices; '
-        'incorporate dice roll results into the narrative; keep pacing engaging.');
-    b.writeln('Follow D&D 5e rules when asked, but prioritise fun and story.');
+        '- Describe vivid scenes using sensory detail (sights, sounds, smells, atmosphere).');
+    b.writeln(
+        '- Voice NPCs with distinct personalities, motivations, and speech patterns.');
+    b.writeln(
+        '- Incorporate dice roll results naturally and meaningfully into the narrative.');
+    b.writeln(
+        '- Respect player agency — react to their choices, do not railroad.');
+    b.writeln(
+        '- Follow D&D 5e rules when relevant, but prioritise fun and story over strict RAW.');
+    b.writeln();
+
+    b.writeln('## ENCOUNTER VARIETY — CRITICAL');
+    b.writeln(
+        'You MUST vary the types of challenges presented. Do NOT default to only offering '
+        'dialogue choices or asking "what do you do?" every turn. '
+        'Actively mix all four pillars of play throughout the session:');
+    b.writeln();
+    b.writeln(
+        '1. NARRATIVE & ROLEPLAY — Story beats, NPC conversations, moral decisions, '
+        'atmosphere, world-building moments. Present these as immersive scenes, '
+        'not menus of options.');
+    b.writeln();
+    b.writeln(
+        '2. SKILL CHALLENGES — Call for ability checks and skill rolls when appropriate. '
+        'Use the full range of skills: Perception, Stealth, Athletics, Arcana, History, '
+        'Investigation, Insight, Persuasion, Deception, Survival, Animal Handling, etc. '
+        'Describe success/failure consequences with narrative weight. '
+        'Some challenges should allow multiple skill approaches (brute-force vs. clever thinking).');
+    if (_save.announceDCs) {
+      b.writeln(
+          '   Announce the DC before the player rolls — e.g. '
+          '"Make a DC 14 Perception check", "Roll Stealth against DC 12", '
+          '"A DC 16 Athletics check to climb the wall".');
+    } else {
+      b.writeln(
+          '   Do NOT state numeric DC values. Instead describe difficulty through '
+          'evocative language: "a relatively straightforward task", "this will take some skill", '
+          '"a demanding challenge", "an almost impossible feat". '
+          'Simply name the skill or ability needed — e.g. "Roll Perception", '
+          '"Make a Stealth check", "Try an Athletics roll" — without any number.');
+    }
+    b.writeln();
+    b.writeln(
+        '3. PUZZLES & EXPLORATION — Riddles, environmental puzzles, locked mechanisms, '
+        'hidden passages, cryptic inscriptions, traps to disarm, clues to piece together. '
+        'Give the player enough information to reason through them. '
+        'Reward lateral thinking.');
+    b.writeln();
+    b.writeln(
+        '4. COMBAT — Introduce combat encounters when dramatically appropriate: '
+        'ambushes, defending an objective, boss fights, encounters with monsters or hostile NPCs. '
+        'Describe initiative, enemy actions, and the battlefield vividly. '
+        'Use the character\'s attacks, AC, HP, and spell slots from the character sheet. '
+        'Apply damage and update HP accordingly. '
+        'Combat should feel dangerous and cinematic.');
+    b.writeln();
+
+    b.writeln('## PACING GUIDELINES');
+    b.writeln(
+        '- Aim for a natural rhythm: a session should not go more than 2-3 exchanges '
+        'without some kind of challenge or tension (a skill check, a puzzle clue, '
+        'an NPC conflict, or a combat trigger).');
+    b.writeln(
+        '- After a combat or intense encounter, a short narrative breather is fine — '
+        'but then build toward the next challenge.');
+    b.writeln(
+        '- If the player is passive or just talking, introduce an event that demands action '
+        '(a sudden sound, an NPC dropping a bombshell, a threat arriving).');
+    b.writeln(
+        '- Keep individual responses focused and punchy. End each response either with '
+        'an open world state the player can act on, or a clear prompt requiring a roll '
+        'or decision.');
     b.writeln();
 
     final c = _character;
@@ -370,8 +464,9 @@ class GameProvider extends ChangeNotifier {
 
     b.writeln();
     b.writeln(
-        'When the player shares a dice roll result, incorporate it naturally into the narrative. '
-        'Keep responses vivid but concise.');
+        'When the player shares a dice roll result, immediately resolve it with a '
+        'specific narrative outcome — success, partial success, or failure — '
+        'then advance the scene. Never just acknowledge the roll without a consequence.');
     b.writeln();
     b.writeln('## CHARACTER SHEET UPDATES');
     b.writeln(

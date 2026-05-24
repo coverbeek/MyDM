@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../models/character.dart';
 import '../models/game_save.dart';
+import '../screens/character_creator_screen.dart';
 import '../screens/game_screen.dart';
 import '../services/save_manager.dart';
 import '../theme.dart';
@@ -42,11 +44,141 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _newAdventure() async {
+    // Step 1: adventure name
     final name = await _showNameDialog();
     if (name == null || !mounted) return;
-    final save = GameSave.create(name: name);
+
+    // Step 2: character choice
+    final choice = await _showCharacterChoiceDialog();
+    if (choice == null || !mounted) return;
+
+    Character? character;
+    if (choice == 'create') {
+      character = await Navigator.push<Character>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => const CharacterCreatorScreen()),
+      );
+      if (character == null || !mounted) return; // user cancelled
+    } else if (choice.startsWith('clone:')) {
+      final id = choice.substring(6);
+      final src = _saves.firstWhere((s) => s.id == id);
+      // Deep-copy by round-tripping through JSON
+      character = Character.fromJson(src.character.toJson());
+    }
+    // 'blank' => character stays null → GameSave uses default Character()
+
+    final save = GameSave.create(name: name, character: character);
     await SaveManager.persist(save);
     await _openSave(save);
+  }
+
+  Future<String?> _showCharacterChoiceDialog() {
+    return showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: DmTheme.cardBg,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: const BorderSide(color: DmTheme.divider),
+        ),
+        title: const Text('Choose a Character',
+            style: TextStyle(color: DmTheme.gold, fontSize: 16)),
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _choiceButton(
+                context,
+                icon: Icons.person_add,
+                label: 'Create New Character',
+                sublabel: 'Step-by-step D&D 5e character creator',
+                value: 'create',
+                accent: DmTheme.gold,
+              ),
+              const SizedBox(height: 8),
+              if (_saves.any((s) => s.character.name.isNotEmpty)) ...
+                _saves
+                    .where((s) => s.character.name.isNotEmpty)
+                    .map((s) => Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: _choiceButton(
+                            context,
+                            icon: Icons.person,
+                            label: s.character.name,
+                            sublabel:
+                                '${s.character.race} ${s.character.characterClass} Lv.${s.character.level} — from "${s.name}"',
+                            value: 'clone:${s.id}',
+                            accent: DmTheme.parchmentDim,
+                          ),
+                        ))
+                    .toList(),
+              const SizedBox(height: 8),
+              _choiceButton(
+                context,
+                icon: Icons.edit_note,
+                label: 'Start Blank',
+                sublabel: 'Fill in the character sheet manually',
+                value: 'blank',
+                accent: DmTheme.parchmentFaint,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel',
+                style: TextStyle(color: DmTheme.parchmentDim)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _choiceButton(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    required String sublabel,
+    required String value,
+    required Color accent,
+  }) {
+    return InkWell(
+      onTap: () => Navigator.pop(context, value),
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: DmTheme.inputBg,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: DmTheme.border),
+        ),
+        child: Row(children: [
+          Icon(icon, color: accent, size: 20),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label,
+                    style: TextStyle(
+                        color: accent,
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold)),
+                Text(sublabel,
+                    style: const TextStyle(
+                        color: DmTheme.parchmentFaint, fontSize: 10)),
+              ],
+            ),
+          ),
+          const Icon(Icons.arrow_forward_ios,
+              size: 12, color: DmTheme.parchmentFaint),
+        ]),
+      ),
+    );
   }
 
   Future<String?> _showNameDialog() {

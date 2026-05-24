@@ -17,6 +17,8 @@ class _ChatPanelState extends State<ChatPanel> {
   final _scrollController = ScrollController();
   final _textController = TextEditingController();
   final _focusNode = FocusNode();
+  // Key placed on the last user message so we can measure its position.
+  final _lastUserMsgKey = GlobalKey();
 
   @override
   void dispose() {
@@ -26,15 +28,49 @@ class _ChatPanelState extends State<ChatPanel> {
     super.dispose();
   }
 
-  void _scrollToBottom() {
+  /// Auto-scrolls during streaming. Scrolls to the bottom until the last
+  /// user message reaches the top of the viewport, then stops.
+  void _autoScroll() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
-        );
+      if (!_scrollController.hasClients) return;
+      final pos = _scrollController.position;
+      final maxScroll = pos.maxScrollExtent;
+
+      double target = maxScroll; // default: scroll to bottom
+
+      // Locate the last user message via its GlobalKey.
+      final ctx = _lastUserMsgKey.currentContext;
+      if (ctx != null) {
+        final msgBox = ctx.findRenderObject() as RenderBox?;
+        if (msgBox != null && msgBox.hasSize) {
+          try {
+            // Find the enclosing Scrollable's render box (the visible viewport).
+            final scrollable = Scrollable.of(ctx);
+            final viewportBox =
+                scrollable.context.findRenderObject() as RenderBox?;
+            if (viewportBox != null) {
+              // dy = distance from viewport top to message top (in viewport coords).
+              final dy = msgBox
+                  .localToGlobal(Offset.zero, ancestor: viewportBox)
+                  .dy;
+              // Scroll content offset of the message top.
+              final msgTopInContent = pos.pixels + dy;
+              // We want the message top at viewport top (dy == 0).
+              // Add a small breathing-room offset so the message isn't flush.
+              target = (msgTopInContent - 8).clamp(0.0, maxScroll);
+            }
+          } catch (_) {}
+        }
       }
+
+      // Never scroll backward; stop once we've reached the target.
+      if (pos.pixels >= target) return;
+
+      _scrollController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+      );
     });
   }
 
@@ -44,13 +80,22 @@ class _ChatPanelState extends State<ChatPanel> {
     _textController.clear();
     _focusNode.requestFocus();
     await context.read<GameProvider>().sendMessage(text);
-    _scrollToBottom();
   }
 
   @override
   Widget build(BuildContext context) {
     return Consumer<GameProvider>(builder: (_, provider, _) {
-      _scrollToBottom();
+      // Auto-scroll only while the AI is generating a response.
+      if (provider.isGenerating) _autoScroll();
+      // Compute index of the last user message once per build.
+      final messages = provider.messages;
+      int lastUserIdx = -1;
+      for (int i = messages.length - 1; i >= 0; i--) {
+        if (messages[i].role == MessageRole.user) {
+          lastUserIdx = i;
+          break;
+        }
+      }
       return Column(
         children: [
           // ── Message list ──────────────────────────────────────────────────
@@ -61,8 +106,10 @@ class _ChatPanelState extends State<ChatPanel> {
                     controller: _scrollController,
                     padding: const EdgeInsets.all(12),
                     itemCount: provider.messages.length,
-                    itemBuilder: (_, i) =>
-                        _MessageBubble(message: provider.messages[i]),
+                    itemBuilder: (_, i) => _MessageBubble(
+                      key: i == lastUserIdx ? _lastUserMsgKey : null,
+                      message: messages[i],
+                    ),
                   ),
           ),
           // ── Input ─────────────────────────────────────────────────────────
@@ -144,7 +191,7 @@ class _ChatPanelState extends State<ChatPanel> {
 
 class _MessageBubble extends StatelessWidget {
   final ChatMessage message;
-  const _MessageBubble({required this.message});
+  const _MessageBubble({super.key, required this.message});
 
   bool get isDm => message.role == MessageRole.assistant;
 
